@@ -1,18 +1,33 @@
+/*** Includes ***/
+
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <termios.h>
 
+/*** 	Data	***/
+
 struct termios original_termios;
+
+/*** Terminal ***/
+void die(const char *s)
+{
+	perror(s);
+	exit(1);
+}
 
 void disableRawMode()
 {
-	tcsetattr(STDIN_FILENO,TCSAFLUSH,&original_termios);
+	if(tcsetattr(STDIN_FILENO,TCSAFLUSH,&original_termios)==-1){
+		die("tcsetattr");		
+	}
+
 }
 void enableRawMode()
 {
-	tcgetattr(STDIN_FILENO,&original_termios);
+	if(tcgetattr(STDIN_FILENO,&original_termios)==-1){die("tcgetattr");}
 	atexit(disableRawMode);
 
 	/* cria uma variavel do tipo termios (struct é para indicar 
@@ -49,39 +64,55 @@ void enableRawMode()
 	/*
 	 * Desativa a flag as flags de input listadas 
 	 */
-	raw.c_iflag  &= ~(ICRNL|IXON);
+	raw.c_iflag  &= ~( BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+
 
 	/*
 	 * Desativa as flags de output listadas
 	 */
 	raw.c_oflag &= ~(OPOST);
-	
+
+	/*
+	 * This will set the character size para 8 bits per byte, normaly is standart but som
+	 * sistems can be diferent.
+	 */
+	raw.c_cflag |= (CS8);
 	/* 
 	 * Desliga o as flags listadas do terminal (significado de cada flag
 	 * acima se  não entender:favor de ir pesquisar.)
-	 */
+	*/
 	raw.c_lflag &= ~(ECHO | ICANON | IEXTEN | ISIG );
 	
+	raw.c_cc[VMIN] = 0;
+	raw.c_cc[VTIME] = 1;
+
 	/*
 	 * da set nos attributos do terminal verificando o raw como
 	 * referencia
 	 */
-	tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw);
+	if(tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw)==-1){die("tcsetattr");}
+	
+
 }
+
+/*** Init ***/
 
 int main(void)
 {
 	
 	enableRawMode();
-	char c;
-	
 
-	while( read(STDIN_FILENO, &c, 1)==1 && c != 'q' ){
+	while(1){
+		char c = '\0';
+		if(read(STDIN_FILENO, &c, 1)==-1 && errno != EAGAIN ){
+			die("read");
+		}   
 		if(iscntrl(c)){
 			printf("%d\r\n",c);
 		} else {
 			printf("%d ('%c')\r\n",c,c);
 		}
+		if(c == 'q') { break;}
 	}
 	return 0;
 }

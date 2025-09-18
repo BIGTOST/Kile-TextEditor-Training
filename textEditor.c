@@ -1,5 +1,4 @@
 /*** Includes ***/
-
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -7,8 +6,11 @@
 #include <unistd.h>
 #include <termios.h>
 
-/*** 	Data	***/
 
+/*** Defines ***/
+#define CTRL_KEY(k) ((k)& 0x1f)
+
+/*** Data ***/
 struct termios original_termios;
 
 /*** Terminal ***/
@@ -23,13 +25,14 @@ void disableRawMode()
 	if(tcsetattr(STDIN_FILENO,TCSAFLUSH,&original_termios)==-1){
 		die("tcsetattr");		
 	}
-
 }
+
+
 void enableRawMode()
 {
 	if(tcgetattr(STDIN_FILENO,&original_termios)==-1){die("tcgetattr");}
 	atexit(disableRawMode);
-
+	
 	/* cria uma variavel do tipo termios (struct é para indicar 
 	 * que é um data tipe custom, estudar esse
 	 * topico depois).
@@ -91,28 +94,60 @@ void enableRawMode()
 	 * referencia
 	 */
 	if(tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw)==-1){die("tcsetattr");}
-	
-
 }
 
-/*** Init ***/
 
+
+
+char editorReadKey()
+{
+	// This method will wait for one key be presse and will return it
+	int nread;
+	char c;
+	while ((nread = read(STDIN_FILENO, &c, 1))!=1)
+	{
+		if(nread == -1 && errno != EAGAIN)
+		{
+			die("read");
+		}
+	}
+	return c;
+}
+
+/*** Output ***/
+void editorRefreshScreen()
+{
+	write(STDOUT_FILENO, "\x1b[2J", 4);
+}
+
+
+/*** Input ***/
+void editorProcessKeypress()
+{
+	char c = editorReadKey();
+	switch(c)
+	{
+		case CTRL_KEY('q'):
+		{
+			exit(0);
+			break;
+		}
+	}
+}
+
+
+
+
+/*** Init ***/
 int main(void)
 {
 	
 	enableRawMode();
 
-	while(1){
-		char c = '\0';
-		if(read(STDIN_FILENO, &c, 1)==-1 && errno != EAGAIN ){
-			die("read");
-		}   
-		if(iscntrl(c)){
-			printf("%d\r\n",c);
-		} else {
-			printf("%d ('%c')\r\n",c,c);
-		}
-		if(c == 'q') { break;}
+	while(1)
+	{
+		editorRefreshScreen();
+		editorProcessKeypress();		
 	}
 	return 0;
 }

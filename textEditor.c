@@ -2,6 +2,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
+#include <sys/ioctl.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <termios.h>
@@ -11,18 +12,32 @@
 #define CTRL_KEY(k) ((k)& 0x1f)
 
 /*** Data ***/
-struct termios original_termios;
 
-/*** Terminal ***/
+struct editorConfig
+{
+	int screenRows;
+	int screenCols;
+	struct termios  original_termios;
+};
+
+struct editorConfig E;
+
+/*** Terminal ***/ 
+
 void die(const char *s)
 {
+	//Limpa a tela e movimenta o curos par ao inicio em caso do programa crashar
+	write(STDOUT_FILENO, "\x1b[2J", 4);
+	write(STDOUT_FILENO, "\x1b[H", 3);
+	//close the process e retorna o error
 	perror(s);
 	exit(1);
 }
 
 void disableRawMode()
 {
-	if(tcsetattr(STDIN_FILENO,TCSAFLUSH,&original_termios)==-1){
+	if(tcsetattr(STDIN_FILENO,TCSAFLUSH,&E.original_termios)==-1)
+	{
 		die("tcsetattr");		
 	}
 }
@@ -30,15 +45,15 @@ void disableRawMode()
 
 void enableRawMode()
 {
-	if(tcgetattr(STDIN_FILENO,&original_termios)==-1){die("tcgetattr");}
+	if(tcgetattr(STDIN_FILENO,&E.original_termios)==-1){die("tcgetattr");}
 	atexit(disableRawMode);
-	
+//-------------------------------------------------------------------
 	/* cria uma variavel do tipo termios (struct é para indicar 
 	 * que é um data tipe custom, estudar esse
 	 * topico depois).
 	 */
-	struct termios raw = original_termios;
-
+	struct termios raw = E.original_termios;
+//----------------------------------------------------------------------//
 	/* -Flags explanations:
 	 * ECHO - Chama para o terminal não executar o comando echo que
 	 * escrever as teclas digitadas pelo operado
@@ -63,18 +78,17 @@ void enableRawMode()
 	 * OPOST - o uso mais comum desta flag é uma a tradução do \n para 
 	 * \r\n
 	 */
-
+//-----------------------------------------------------------------------//
 	/*
 	 * Desativa a flag as flags de input listadas 
 	 */
 	raw.c_iflag  &= ~( BRKINT | ICRNL | INPCK | ISTRIP | IXON);
-
-
+//----------------------------------------------------------------------//
 	/*
 	 * Desativa as flags de output listadas
 	 */
 	raw.c_oflag &= ~(OPOST);
-
+//-----------------------------------------------------------------------//
 	/*
 	 * This will set the character size para 8 bits per byte, normaly is standart but som
 	 * sistems can be diferent.
@@ -85,10 +99,10 @@ void enableRawMode()
 	 * acima se  não entender:favor de ir pesquisar.)
 	*/
 	raw.c_lflag &= ~(ECHO | ICANON | IEXTEN | ISIG );
-	
+//--------------------------------------------------------------------------------//
 	raw.c_cc[VMIN] = 0;
 	raw.c_cc[VTIME] = 1;
-
+//-------------------------------------------------------------------------------//
 	/*
 	 * da set nos attributos do terminal verificando o raw como
 	 * referencia
@@ -114,14 +128,47 @@ char editorReadKey()
 	return c;
 }
 
+
+
+int getWindowSize(int *rows, int *cols)
+{
+	struct winsize ws;
+	//verifica se tem algum tipo de erro na obtenção das dimenções
+	if(ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws)==-1 || ws.ws_col==0)
+	{
+		return -1;
+	}
+	else{
+		*cols = ws.ws_col;
+		*rows = ws.ws_row;
+		return 0;
+	}
+}
+
 /*** Output ***/
+
+void editorDrawRows()
+{
+	for(int y = 0; y < E.screenRows; y++)
+	{
+		write(STDOUT_FILENO, "~\r\n",3);
+	}
+}
+
 void editorRefreshScreen()
 {
+	//Limpamos o ecra e colocamos o cursor no começo da tela
 	write(STDOUT_FILENO, "\x1b[2J", 4);
+	write(STDOUT_FILENO, "\x1b[H", 3);
+	//Desenha a marcação das linhas
+	editorDrawRows();
+	//retorna o curos a posição após desenhar as marcações
+	write(STDOUT_FILENO, "\x1b[H", 3);
 }
 
 
 /*** Input ***/
+
 void editorProcessKeypress()
 {
 	char c = editorReadKey();
@@ -129,6 +176,9 @@ void editorProcessKeypress()
 	{
 		case CTRL_KEY('q'):
 		{
+			//will do the same has when the program die
+			write(STDOUT_FILENO, "\x1b[2J", 4);
+			write(STDOUT_FILENO, "\x1b[H", 3);
 			exit(0);
 			break;
 		}
@@ -139,10 +189,17 @@ void editorProcessKeypress()
 
 
 /*** Init ***/
+
+void initEditor()
+{
+	if(getWindowSize(&E.screenRows,&E.screenCols) == -1){ die("getWindowSize");}
+}
+
 int main(void)
 {
 	
 	enableRawMode();
+	initEditor();
 
 	while(1)
 	{
@@ -151,3 +208,5 @@ int main(void)
 	}
 	return 0;
 }
+
+
